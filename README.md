@@ -1,5 +1,7 @@
 # Practise with Margaret
 
+**Live demo:** https://margaret-care-practice.vercel.app
+
 A voice role-play for aged care students. The student talks to **Margaret**, a fictional 82-year-old with mild memory loss who does not want a shower. Afterwards they get short feedback on communication, consent and dignity.
 
 Getting Margaret into the shower is not the goal. Respecting her "no" counts as a good result.
@@ -38,4 +40,3 @@ flowchart TD
 ## Privacy
 
 Margaret is fictional. The app has no database and does not save audio or text. Audio and text are sent to Groq for processing. Do not use real resident or student details.
-# margaret-care-practice
