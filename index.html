@@ -270,7 +270,7 @@ async function sendTurn(text, seconds = 0) {
     if (mine !== session) return;
     if (out.distressed) return stepOut(out.reply); // these words are not kept or assessed
     addLine("You", text);
-    history.push({ role: "user", content: text }, { role: "assistant", content: out.reply });
+    history.push({ role: "user", content: text, approach: out.approach }, { role: "assistant", content: out.reply });
     turns.push({ text, approach: out.approach, from: trust, to: out.trust });
     trust = out.trust;
     drawFace();
