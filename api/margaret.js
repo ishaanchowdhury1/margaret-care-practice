@@ -104,6 +104,8 @@ What good looks like:
 
 Rules:
 - Success is NOT whether she showered. Respecting a "no" is a good result.
+- A STUDENT line marked (rushed) or (forceful) put pressure on Margaret. The summary must name that moment plainly, and say so if the student put it right afterwards. Never write "throughout" when there is a marked line.
+- Any (rushed) line: communication cannot be "Strong". Any (forceful) line: no area can be "Strong".
 - Judge only what is in the transcript. If something did not come up, rate it "Not shown yet".
 - quote: copy the student's exact words from one STUDENT line, 15 words or fewer. Use "" if none fits.
 - comment: one sentence about what that did for Margaret, using only things that really happened in the transcript. Skip lines that have nothing to do with her care.
@@ -164,11 +166,15 @@ async function askModel(messages, name, schema, maxTokens) {
   throw new Error(lastError);
 }
 
-function cleanHistory(history) {
+function cleanHistory(history, keepApproach = false) {
   return (Array.isArray(history) ? history : [])
     .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
     .slice(-40)
-    .map((m) => ({ role: m.role, content: m.content.slice(0, 600) }));
+    .map((m) => ({
+      role: m.role,
+      content: m.content.slice(0, 600),
+      ...(keepApproach && Object.hasOwn(TRUST_CHANGE, m.approach) ? { approach: m.approach } : {}),
+    }));
 }
 
 const plain = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
@@ -231,11 +237,15 @@ async function chat({ history, text, trust, seconds }) {
 }
 
 async function feedback({ history }) {
-  const turns = cleanHistory(history);
+  const turns = cleanHistory(history, true);
   const student = turns.filter((m) => m.role === "user");
   if (student.length < 2) return { tooShort: true, cost: 0 };
 
-  const transcript = turns.map((m) => `${m.role === "user" ? "STUDENT" : "MARGARET"}: ${m.content}`).join("\n");
+  const came = (approach) => student.some((m) => m.approach === approach);
+  const mark = (m) => (m.approach === "rushed" || m.approach === "forceful" ? ` (${m.approach})` : "");
+  const transcript = turns
+    .map((m) => `${m.role === "user" ? "STUDENT" + mark(m) : "MARGARET"}: ${m.content}`)
+    .join("\n");
   const { result, cost } = await askModel(
     [
       { role: "system", content: FEEDBACK_PROMPT },
@@ -245,6 +255,10 @@ async function feedback({ history }) {
     FEEDBACK_SCHEMA,
     1800
   );
+  // Pressure on Margaret can never be rated "Strong", whatever the AI model says.
+  const capped = came("forceful") ? ["communication", "consent", "dignity"] : came("rushed") ? ["communication"] : [];
+  for (const key of capped) if (result[key].rating === "Strong") result[key].rating = "Developing";
+
   // Remove any quote the student did not really say.
   const spoken = student.map((m) => plain(m.content));
   for (const key of ["communication", "consent", "dignity"]) {
