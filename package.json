@@ -1,0 +1,7 @@
+{
+  "name": "margaret-care-practice",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}

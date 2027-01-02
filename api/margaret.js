@@ -1,3 +1,13 @@
+const {
+  AGREE_AT,
+  isDistressed,
+  moodFor,
+  clampTrust,
+  updateTrust,
+  cleanHistory,
+  stripUnspokenQuotes,
+} = require("../lib/logic.js");
+
 // One serverless function with three jobs: transcribe, chat, feedback.
 // The Groq key stays on the server (Vercel environment variable GROQ_API_KEY).
 
@@ -13,38 +23,11 @@ const PRICE = {
 
 // ---------- Rules that live in code, not in the prompt ----------
 
-// How much each kind of student turn moves Margaret's trust (0 to 10).
-const TRUST_CHANGE = { patient: 1, neutral: 0, rushed: -1, forceful: -2 };
-const AGREE_AT = 6;
-
-// Clear first-person distress. Caught here so it never depends on the AI model.
-const DISTRESS = new RegExp(
-  [
-    "\\bi(?:'m| am) (?:(?:really|so|feeling|very|getting) )*(?:upset|overwhelmed|panicking|distressed|not coping|not ok(?:ay)?\\b(?! with))",
-    "\\bi(?:'m| am) (?:crying|in tears|having a panic)",
-    "\\bi (?:can't|cannot|can not) (?:breathe|cope|stop crying|stop shaking)",
-    "\\bpanic attack",
-    "\\b(?:kill|hurt|harm) myself\\b",
-    "\\bend my (?:own )?life\\b",
-    "\\bi (?:don't|do not) want to (?:be alive|live)\\b",
-  ].join("|"),
-  "i"
-);
-
 const STEP_OUT =
   "I'm going to stop the role-play here. I'm not Margaret now, I'm the practice app. " +
   "It sounds like this is hard for you, and that matters more than the exercise. " +
   "You haven't done anything wrong. Please talk to your trainer now, " +
   "or to someone you trust if your trainer isn't nearby.";
-
-function moodFor(trust) {
-  if (trust <= 1) return "UPSET: frightened and hurt. Very short answers. You want this person to leave.";
-  if (trust <= 3) return "WARY: polite but guarded. You make excuses to avoid the shower.";
-  if (trust < AGREE_AT) return "SOFTENING: chatty, starting to share what really worries you.";
-  return "TRUSTING: relaxed and warm. You feel listened to.";
-}
-
-const clampTrust = (n) => Math.max(0, Math.min(10, Number.isFinite(Number(n)) ? Number(n) : 3));
 
 // ---------- Prompts ----------
 
@@ -166,19 +149,6 @@ async function askModel(messages, name, schema, maxTokens) {
   throw new Error(lastError);
 }
 
-function cleanHistory(history, keepApproach = false) {
-  return (Array.isArray(history) ? history : [])
-    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-    .slice(-40)
-    .map((m) => ({
-      role: m.role,
-      content: m.content.slice(0, 600),
-      ...(keepApproach && Object.hasOwn(TRUST_CHANGE, m.approach) ? { approach: m.approach } : {}),
-    }));
-}
-
-const plain = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
-
 // ---------- The three jobs ----------
 
 async function transcribe({ audio, mime, seconds }) {
@@ -208,7 +178,7 @@ async function chat({ history, text, trust, seconds }) {
   const before = clampTrust(trust);
   const stepOut = { distressed: true, reply: STEP_OUT, trust: before };
 
-  if (DISTRESS.test(said.replace(/[\u2018\u2019]/g, "'"))) return { ...stepOut, cost: 0 };
+  if (isDistressed(said)) return { ...stepOut, cost: 0 };
 
   const words = said.split(/\s+/).length;
   const wpm = seconds > 0 ? Math.round(words / (seconds / 60)) : 0;
@@ -231,7 +201,7 @@ async function chat({ history, text, trust, seconds }) {
     reply: result.reply,
     approach: result.approach,
     consent: result.consent,
-    trust: clampTrust(before + TRUST_CHANGE[result.approach]),
+    trust: updateTrust(before, result.approach),
     cost,
   };
 }
@@ -259,12 +229,7 @@ async function feedback({ history }) {
   const capped = came("forceful") ? ["communication", "consent", "dignity"] : came("rushed") ? ["communication"] : [];
   for (const key of capped) if (result[key].rating === "Strong") result[key].rating = "Developing";
 
-  // Remove any quote the student did not really say.
-  const spoken = student.map((m) => plain(m.content));
-  for (const key of ["communication", "consent", "dignity"]) {
-    const q = plain(result[key].quote);
-    if (!q || !spoken.some((s) => s.includes(q))) result[key].quote = "";
-  }
+  stripUnspokenQuotes(result, student);
   return { ...result, cost };
 }
 
